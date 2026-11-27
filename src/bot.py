@@ -29,7 +29,8 @@ from telegram.ext import (
 )
 
 from .config import (
-    ADMIN_USER_IDS, ANTHROPIC_MODEL, ASSISTANT_NAME, BOT_MODE, HISTORY_DB_PATH, LLM_BACKEND, LLM_MODEL, LLM_VISION,
+    ADMIN_USER_IDS, ANTHROPIC_MODEL, ASSISTANT_NAME, BOT_MODE, DECISIONS_DB_PATH, DECISIONS_HOST, DECISIONS_PORT,
+    DECISIONS_TOKEN, HISTORY_DB_PATH, LLM_BACKEND, LLM_MODEL, LLM_VISION,
     OPENAI_MODEL, OWNER_USER_ID, ACTIONS_DB_PATH, ACTIONS_TTL_HOURS, PROFILE_PATH, TOKEN_LIMIT_DAY, TOKEN_LIMIT_HOUR, USAGE_DB_PATH, TELEGRAM_TOKEN, TTS_BACKEND, CONTACT_EMAIL, CONTACT_GITHUB,
     CONTACT_LINKEDIN, CONTACT_PHONE, CONTACT_TELEGRAM, CONTACT_WHATSAPP,
 )
@@ -37,6 +38,7 @@ from .cv_service import CvService
 from .grounding import build_grounded_prompt
 from .handlers.actions import make_action_handler
 from .handlers.audio import make_audio_handler
+from .handlers.decisions import DecisionStore, make_decision_handler, serve
 from .handlers.callbacks import make_callback_handlers
 from .handlers.commands import make_command_handlers
 from .handlers.cost import make_cost_handlers
@@ -181,6 +183,10 @@ def _register_handlers(app: Application, deps: dict) -> None:
     app.add_handler(CommandHandler(["desbloquear", "unblock"], cost["unblock"]))
     # El bot solo permanece en grupos a los que lo anade el dueno.
     app.add_handler(ChatMemberHandler(make_group_guard(deps), ChatMemberHandler.MY_CHAT_MEMBER))
+    if DECISIONS_TOKEN:
+        store = DecisionStore(DECISIONS_DB_PATH)
+        app.add_handler(CallbackQueryHandler(make_decision_handler(store, ADMIN_USER_IDS), pattern=r"^jr:"))
+        serve(store, DECISIONS_HOST, DECISIONS_PORT, DECISIONS_TOKEN)
     app.add_handler(CallbackQueryHandler(cb["cv"], pattern=r"^cv:"))
     app.add_handler(CallbackQueryHandler(cb["contact"], pattern=r"^contact:"))
     app.add_handler(CallbackQueryHandler(cb["projects"], pattern=r"^proj:"))

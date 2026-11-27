@@ -122,6 +122,13 @@ ADMIN_CLAIM_CODE = os.environ.get("ADMIN_CLAIM_CODE", "")
 # unless the owner opts in. Only ADMIN_USER_IDS can read it back via /history.
 HISTORY_DB_PATH = os.environ.get("HISTORY_DB_PATH", "")
 
+# Decision buttons (jr:a:<id> / jr:d:<id>): stored here and exposed read-only so an external
+# tool can pull them (only one process may poll this bot). Disabled while the token is empty.
+DECISIONS_DB_PATH = os.environ.get("DECISIONS_DB_PATH", "data/decisions.db")
+DECISIONS_TOKEN = os.environ.get("DECISIONS_TOKEN", "")
+DECISIONS_HOST = os.environ.get("DECISIONS_HOST", "127.0.0.1")
+DECISIONS_PORT = int(os.environ.get("DECISIONS_PORT", "47613"))
+
 # Contact (the /contacto buttons). Email/phone are copy-to-clipboard (Telegram url
 # buttons can't be mailto:/tel:); the rest are link buttons. Override via env.
 CONTACT_EMAIL = os.environ.get("CONTACT_EMAIL", "")
