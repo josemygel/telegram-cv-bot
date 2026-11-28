@@ -2,7 +2,8 @@
 
 A message sent by an external tool carries two inline buttons with callback data
 ``jr:a:<id>`` (accept) / ``jr:d:<id>`` (discard). Only ONE process may poll a Telegram bot, so
-this bot receives the press, stores it in SQLite and edits the message to show the new state.
+this bot receives the press, stores it in SQLite and swaps the keyboard for one status button
+(the message text is never rewritten, so its formatting and link previews stay as sent).
 The external tool later PULLS the decisions from a tiny read-only HTTP endpoint (bearer token).
 Nothing is ever executed because of a press: it is only recorded.
 """
@@ -10,16 +11,27 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import re
 import sqlite3
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+
+log = logging.getLogger(__name__)
+
 _DATA = re.compile(r"^jr:([ad]):([A-Za-z0-9]{1,32})$")
-_LABEL = {"a": "✅ Aplicar", "d": "🗑️ Descartada"}
+# Status shown after a press. "Aprobada" must not read as already sent: the tool pulls it later.
+_LABEL = {"a": "🆗 Aprobada · pendiente de enviar", "d": "🗑️ Descartada"}
+_TS_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"  # fixed width, so string order == chronological order
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 class DecisionStore:
@@ -31,19 +43,39 @@ class DecisionStore:
 
     def add(self, item_id: str, action: str, ts: str | None = None) -> None:
         with self._lock:
-            self._db.execute("INSERT INTO decisions VALUES (?,?,?)",
-                             (item_id, action, ts or datetime.now().isoformat(timespec="seconds")))
+            if ts is None:
+                ts = self._next_ts()
+            self._db.execute("INSERT INTO decisions VALUES (?,?,?)", (item_id, action, ts))
             self._db.commit()
 
+    def _next_ts(self) -> str:
+        """UTC now, forced strictly above the newest stored ts so ties never reorder or hide rows."""
+        now = _utc_now()
+        last = self._db.execute("SELECT MAX(ts) FROM decisions").fetchone()[0]
+        if last:
+            try:
+                prev = datetime.strptime(last, _TS_FORMAT).replace(tzinfo=timezone.utc)
+                if now <= prev:
+                    now = prev + timedelta(microseconds=1)
+            except ValueError:
+                pass  # a legacy/foreign ts format: just use the clock
+        return now.strftime(_TS_FORMAT)
+
     def since(self, ts: str) -> list[dict]:
+        """Rows with ts strictly greater than `ts`, oldest first. A repeated press on the same id is
+        kept as history; because rows are ordered, a consumer folding them ends on the latest one."""
         with self._lock:
-            rows = self._db.execute("SELECT id, action, ts FROM decisions WHERE ts>? ORDER BY ts", (ts,)).fetchall()
+            rows = self._db.execute(
+                "SELECT id, action, ts FROM decisions WHERE ts>? ORDER BY ts, rowid", (ts,)).fetchall()
         return [{"id": r[0], "action": r[1], "ts": r[2]} for r in rows]
 
 
 def make_decision_handler(store: DecisionStore, admin_ids: set[int]):
     async def on_decision(update, context):
         q = update.callback_query
+        if (q.data or "").startswith("jr:x:"):  # the status button itself: nothing to record
+            await q.answer()
+            return
         m = _DATA.match(q.data or "")
         # Unlike the open-when-empty admin check used elsewhere, an empty list means NOBODY here.
         if not m or q.from_user.id not in admin_ids:
@@ -52,7 +84,9 @@ def make_decision_handler(store: DecisionStore, admin_ids: set[int]):
         action, item_id = m.groups()
         store.add(item_id, action)
         await q.answer("Registrado")
-        await q.edit_message_text(f"{q.message.text_html}\n\n{_LABEL[action]}", parse_mode="HTML", reply_markup=None)
+        # Only the keyboard changes; re-rendering the text could drop formatting or re-enable previews.
+        status = InlineKeyboardMarkup([[InlineKeyboardButton(_LABEL[action], callback_data=f"jr:x:{item_id}")]])
+        await q.edit_message_reply_markup(reply_markup=status)
     return on_decision
 
 
@@ -86,3 +120,19 @@ def serve(store: DecisionStore, host: str, port: int, token: str) -> ThreadingHT
     server = ThreadingHTTPServer((host, port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
+
+
+def try_serve(store: DecisionStore, host: str, port: int, token: str) -> ThreadingHTTPServer | None:
+    """Start the endpoint without ever blocking bot startup.
+
+    Returns None when disabled (empty token) or when the bind fails (e.g. port in use); in the
+    latter case presses are still recorded, only the pull endpoint is off.
+    """
+    if not token:
+        return None
+    try:
+        return serve(store, host, port, token)
+    except OSError as e:
+        log.warning("Decisions endpoint disabled: could not bind %s:%s (%s). Presses are still recorded.",
+                    host, port, e)
+        return None

@@ -38,7 +38,7 @@ from .cv_service import CvService
 from .grounding import build_grounded_prompt
 from .handlers.actions import make_action_handler
 from .handlers.audio import make_audio_handler
-from .handlers.decisions import DecisionStore, make_decision_handler, serve
+from .handlers.decisions import DecisionStore, make_decision_handler, try_serve
 from .handlers.callbacks import make_callback_handlers
 from .handlers.commands import make_command_handlers
 from .handlers.cost import make_cost_handlers
@@ -186,7 +186,7 @@ def _register_handlers(app: Application, deps: dict) -> None:
     if DECISIONS_TOKEN:
         store = DecisionStore(DECISIONS_DB_PATH)
         app.add_handler(CallbackQueryHandler(make_decision_handler(store, ADMIN_USER_IDS), pattern=r"^jr:"))
-        serve(store, DECISIONS_HOST, DECISIONS_PORT, DECISIONS_TOKEN)
+        try_serve(store, DECISIONS_HOST, DECISIONS_PORT, DECISIONS_TOKEN)
     app.add_handler(CallbackQueryHandler(cb["cv"], pattern=r"^cv:"))
     app.add_handler(CallbackQueryHandler(cb["contact"], pattern=r"^contact:"))
     app.add_handler(CallbackQueryHandler(cb["projects"], pattern=r"^proj:"))
