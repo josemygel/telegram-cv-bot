@@ -78,7 +78,7 @@ then follow **Option A** (Docker or systemd). Real caveats: Ampere capacity is o
 capacity" in popular regions (may need a few retries), sign-up requires a credit card for
 verification (not charged if you stay in the free tier), and the cloud-level firewall (Security
 List) is closed by default — but note **this bot needs zero inbound ports open**, since it only
-polls outward.
+polls outward (the optional decision-buttons endpoint is loopback-only, see below).
 
 ---
 
@@ -122,16 +122,38 @@ chown -R 61001:61001 data cv
 The Whisper model (~1.6 GB for `large-v3-turbo`) is downloaded on first use into the
 `whisper-models` volume and survives redeploys; the first voice note is therefore slow.
 
+### Enabling the decision buttons (optional)
+
+External tools can send messages through the bot with inline buttons (`jr:a:<id>` approve,
+`jr:d:<id>` discard) and pull the presses later. The feature is **off** while `DECISIONS_TOKEN` is empty.
+
+1. Set a long random token in `.env` (e.g. `openssl rand -hex 32`): `DECISIONS_TOKEN=<value>`.
+   Only `ADMIN_USER_IDS` can press the buttons.
+2. `docker-compose.yml` already publishes the endpoint on the **host loopback only**
+   (`127.0.0.1:${DECISIONS_PORT:-47613}`, default port 47613) and sets `DECISIONS_HOST=0.0.0.0` inside
+   the container. The SQLite file defaults to `data/decisions.db`, i.e. the persisted `./data` volume.
+3. Put an **HTTPS reverse proxy on the host** in front of it, forwarding a path or a subdomain to
+   `127.0.0.1:47613`. Never expose the port directly over plain HTTP: the bearer token would travel
+   in the clear.
+4. Check it: `curl -H "Authorization: Bearer <token>" "https://<your-proxy-url>/decisions?since="`
+   should return a JSON list of `{"id","action","ts"}` (`[]` at first); a missing or wrong token gives 401.
+
+If the port is already taken the bot still starts: a warning is logged, presses are still recorded
+and only the endpoint stays off. The `since` parameter is strictly-greater and `ts` values are UTC
+ISO-8601 strings that sort chronologically.
+
 ### Hardening snippet for `docker-compose.prod.yaml`
 
 Same as `docker-compose.yml` in this repo. Merge these keys into the `bot` service (keep the
-prod `name`, `container_name: josembot-prod`, `build: .`, `env_file`, and **no `ports`**):
+prod `name`, `container_name: josembot-prod`, `build: .`, `env_file`, and **no `ports`** unless you
+enable the decision buttons, in which case only the host-loopback mapping shown above):
 
 ```yaml
     image: josembot-bot:latest   # junto a `build: .`: una sola imagen viva
     environment:
       BOT_MODE: voice
       WHISPER_CPU_THREADS: "6"
+      # DECISIONS_HOST: 0.0.0.0   # only with decision buttons, plus the loopback-only `ports:` mapping
     user: "61001:61001"
     read_only: true
     tmpfs:
