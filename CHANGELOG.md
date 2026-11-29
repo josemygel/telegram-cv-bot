@@ -2,6 +2,38 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [1.4.0] - 2026-11-28
+
+### ✨ Added
+- **Decision buttons** (optional, off while `DECISIONS_TOKEN` is empty). An external tool can send
+  messages through this bot's token with two inline buttons, `jr:a:<id>` and `jr:d:<id>`. Only one
+  process may poll a Telegram bot, so this bot receives the press, stores it in SQLite
+  (`DECISIONS_DB_PATH`, default `data/decisions.db`, which is inside the persisted `./data` volume)
+  and exposes it on a read-only `GET /decisions?since=<ts>` endpoint behind a bearer token. Only
+  `ADMIN_USER_IDS` can press (an empty list means nobody). Nothing is executed because of a press.
+
+### 🐛 Fixed (while shaping the feature)
+- **The message is no longer rewritten after a press.** The first version called
+  `edit_message_text(text_html + label)`. Re-rendering `text_html` can lose formatting
+  (`<blockquote expandable>`, `<s>`, links) and re-enable link previews. Now only the keyboard is
+  replaced (`edit_message_reply_markup`) by ONE status button, `jr:x:<id>`, which is answered quietly
+  and records nothing. The old "Aplicar" label read as if the offer had already been sent, so it is now
+  "Aprobada · pendiente de enviar" (the consumer sends it later).
+- **The endpoint was unreachable in Docker.** It bound to `127.0.0.1` inside the container and
+  compose published no port. Compose now publishes `127.0.0.1:${DECISIONS_PORT:-47613}` on the HOST
+  loopback only and sets `DECISIONS_HOST=0.0.0.0` inside the container. Publishing on the host
+  loopback (not `0.0.0.0:PORT`) means only a reverse proxy on the host can reach it, so the bearer
+  token never travels over plain HTTP across the network. The rest of the hardening is untouched.
+- **A bind failure no longer prevents the bot from starting.** If the port is taken, a warning is logged
+  and presses are still recorded; only the pull endpoint is off.
+- **Timestamps were naive local time with second precision**, so two presses in the same second tied
+  and a consumer using `since=<max ts>` could skip one, and DST could reorder rows. They are now UTC
+  ISO-8601 with microseconds and fixed width (`2026-11-28T22:45:01.123456Z`), so string order is
+  chronological, and each new `ts` is forced strictly above the previous one. `since` stays
+  strictly-greater and the JSON shape (`id`, `action`, `ts`) is unchanged.
+- **Duplicate presses** on one id (for example from a second device before the keyboard updates) are
+  kept as history and returned in order, so a consumer that folds rows in order ends on the latest.
+
 ## [1.3.3] - 2026-10-13
 
 ### 🐛 Corregido

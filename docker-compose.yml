@@ -9,6 +9,7 @@ services:
     environment:
       BOT_MODE: voice            # sin esto, 'auto' = texto en un VPS sin GPU y no habria transcripcion
       WHISPER_CPU_THREADS: "6"
+      DECISIONS_HOST: 0.0.0.0    # inside the container; the host-side mapping below stays loopback-only
     user: "61001:61001"
     # --- Endurecimiento: un bot publico procesa audio/PDF de desconocidos ---
     read_only: true              # nada puede escribirse en la imagen
@@ -22,7 +23,11 @@ services:
     cpus: "6"
     cpu_shares: 256
     mem_limit: 5g
-    # (sin `ports`: el bot usa long polling saliente, no escucha en ningun puerto)
+    # El bot usa long polling saliente y no necesita puertos de entrada. UNICA excepcion: el endpoint
+    # de botones de decision (solo activo si DECISIONS_TOKEN esta definido), publicado en el loopback
+    # del HOST; solo un reverse proxy HTTPS del host puede llegar a el (ver DEPLOY.md).
+    ports:
+      - "127.0.0.1:${DECISIONS_PORT:-47613}:${DECISIONS_PORT:-47613}"
     volumes:
       # Persist /history's SQLite log, usage ledger and generated CVs across redeploys.
       # Los directorios del host deben pertenecer al uid 61001 (ver DEPLOY.md).
