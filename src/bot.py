@@ -30,7 +30,7 @@ from telegram.ext import (
 
 from .config import (
     ADMIN_USER_IDS, ANTHROPIC_MODEL, ASSISTANT_NAME, BOT_MODE, DECISIONS_DB_PATH, DECISIONS_HOST, DECISIONS_PORT,
-    DECISIONS_TOKEN, HISTORY_DB_PATH, LLM_BACKEND, LLM_MODEL, LLM_VISION,
+    DECISIONS_TOKEN, HISTORY_DB_PATH, RADAR_DAILY_TIME, RADAR_DIR, RADAR_TIMEOUT_S, LLM_BACKEND, LLM_MODEL, LLM_VISION,
     OPENAI_MODEL, OWNER_USER_ID, ACTIONS_DB_PATH, ACTIONS_TTL_HOURS, PROFILE_PATH, TOKEN_LIMIT_DAY, TOKEN_LIMIT_HOUR, USAGE_DB_PATH, TELEGRAM_TOKEN, TTS_BACKEND, CONTACT_EMAIL, CONTACT_GITHUB,
     CONTACT_LINKEDIN, CONTACT_PHONE, CONTACT_TELEGRAM, CONTACT_WHATSAPP,
 )
@@ -49,6 +49,7 @@ from .handlers.info import make_info_handler
 from .handlers.inline import make_inline_handler
 from .handlers.pdf import make_pdf_handler
 from .handlers.photo import make_photo_handler
+from .handlers.radar import setup_radar
 from .handlers.sticker import make_sticker_handler
 from .handlers.text import make_text_handler
 from .handlers.training import make_training_handlers
@@ -76,6 +77,11 @@ _COMMANDS = [
 # Extra commands appended ONLY to the admin's own chat menu (cosmetic UX scoping via
 # BotCommandScopeChat -- NOT a security boundary; see handlers/history.py docstring).
 _ADMIN_COMMANDS = [("history", "history"), ("info", "info"), ("coste", "cost")]
+
+
+def radar_menu_commands(enabled: bool) -> list[tuple[str, str]]:
+    """Admin-menu entries for the optional radar integration (only when it is on)."""
+    return [("buscar", "radar_search"), ("radar", "radar")] if enabled else []
 
 
 def build_dependencies() -> dict:
@@ -187,6 +193,9 @@ def _register_handlers(app: Application, deps: dict) -> None:
         store = DecisionStore(DECISIONS_DB_PATH)
         app.add_handler(CallbackQueryHandler(make_decision_handler(store, ADMIN_USER_IDS), pattern=r"^jr:"))
         try_serve(store, DECISIONS_HOST, DECISIONS_PORT, DECISIONS_TOKEN)
+    # Optional external search tool: registers nothing unless RADAR_DIR holds a `radar` package.
+    setup_radar(app, deps, radar_dir=RADAR_DIR, timeout_s=RADAR_TIMEOUT_S, daily_time=RADAR_DAILY_TIME,
+                admin_ids=ADMIN_USER_IDS)
     app.add_handler(CallbackQueryHandler(cb["cv"], pattern=r"^cv:"))
     app.add_handler(CallbackQueryHandler(cb["contact"], pattern=r"^contact:"))
     app.add_handler(CallbackQueryHandler(cb["projects"], pattern=r"^proj:"))
@@ -237,9 +246,10 @@ def main() -> None:
         await app.bot.set_my_commands([BotCommand(c, t(f"cmd_{key}", "es")) for c, key in _COMMANDS])
         # Admin-only extras (e.g. /history), visible ONLY in that admin's own chat menu.
         # Cosmetic scoping only -- see handlers/history.py for why this is not the real gate.
+        extra = radar_menu_commands(bool(app.bot_data.get("radar_enabled")))
         for admin_id in ADMIN_USER_IDS:
             await app.bot.set_my_commands(
-                [BotCommand(c, t(f"cmd_{key}", "es")) for c, key in _COMMANDS + _ADMIN_COMMANDS],
+                [BotCommand(c, t(f"cmd_{key}", "es")) for c, key in _COMMANDS + _ADMIN_COMMANDS + extra],
                 scope=BotCommandScopeChat(chat_id=admin_id),
             )
 

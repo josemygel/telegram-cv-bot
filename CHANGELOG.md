@@ -2,6 +2,61 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [1.5.0] - 2026-11-29
+
+### ✨ Added
+- **Optional external search tool: `/buscar`, `/radar` and a daily run** (off unless `RADAR_DIR`, default
+  `/app/extras/job-radar`, contains a `radar` package, so the public template with an empty `extras/`
+  starts exactly as before). The tool is a black box started as `python -m radar ...`; it sends its own
+  messages through this bot's token. Only ONE process may poll a Telegram bot, so the bot is the natural
+  trigger for it, instead of a second poller or an external scheduler that would have to reach in.
+  - `/buscar <params>` runs a search (`/buscar umbral=55 top=5 foco=ia,wordpress`); `/buscar` alone opens a
+    wizard (umbral, top, multi-select focus) in ONE message edited in place; `/radar` shows whether it is
+    enabled, whether a search is running, the last run with its exit code, and the daily time.
+  - Daily run at `RADAR_DAILY_TIME` (default `08:05`, Europe/Madrid) plus one ~60 s after each start, which
+    covers a restart after the daily time. The tool refuses to run twice the same day, so repeating is harmless.
+  - Admin only, with the same strict check as the decision buttons (an empty `ADMIN_USER_IDS` means nobody).
+  - New variables: `RADAR_DIR`, `RADAR_TIMEOUT_S`, `RADAR_DAILY_TIME`; the tool's own `JOB_RADAR_*` are
+    documented in `.env.example` and simply inherited by the child.
+  - `Dockerfile` copies `extras/` to `/app/extras/`. No new volume or port: the container stays read-only
+    and the tool keeps its SQLite in `/app/data` (`JOB_RADAR_DB`).
+  - `python-telegram-bot[job-queue]` (APScheduler) and `tzdata` are now in `requirements.txt`; without the
+    extra the commands still work and only the daily run is skipped, with a warning. `anthropic` was already
+    there; the bundled tool imports it too, so its comment now says so.
+
+### 🔒 Security
+- **Argv, never a shell.** The params go to `asyncio.create_subprocess_exec` as ONE argv element after
+  `--params`. A shell string was rejected because user text would then be interpreted (`;`, `$()`, backticks).
+  On top of that, a strict whitelist (letters, digits, `= , - . _` and spaces, max 120 chars, first character
+  alphanumeric so it can never be read as an option) runs BEFORE any process is spawned. It is applied to the
+  RAW message text: `context.args` splits on any whitespace, so a payload with a newline would have looked
+  like two harmless words. The semantics (ranges, focus names) stay with the tool.
+- Wizard buttons carry state in `callback_data` (`rb:<umbral>:<top>:<focus mask>:<s|go|x>`, about 20 bytes,
+  decoded against constant sets), so no user text can reach the command line from a button either.
+- The child runs with `PYTHONDONTWRITEBYTECODE=1` and `PYTHONUNBUFFERED=1` and inherits the container
+  environment (that is how it gets its token); the environment is never logged and the bot writes no files.
+
+### 🐛 Fixed (while shaping the feature)
+- **A search must not freeze the bot.** PTB handles updates one at a time, so awaiting a 5-minute child inside
+  a handler would have stalled every other chat (and a second `/buscar` would never even reach the lock). The
+  search runs as a background task; the handler returns at once and edits its status message when done.
+- **A lock, not a queue.** One run at a time (the tool owns a SQLite file and Telegram rate limits are shared).
+  A second request answers "ya hay una búsqueda en marcha" instead of waiting; a scheduled run that finds a
+  search in progress retries after 2 minutes, at most 3 times, so a manual search at 08:05 cannot silently
+  lose the day's run.
+- **Timeout kills the child** and reaps it; the lock is released after success, failure, timeout, exception
+  and cancellation. A long `PARO:` line is looked up in a larger buffer than the 1500-char log tail: my first
+  version cut its prefix and reported no reason (caught by a test).
+- Buttons carry the RESULTING state, not "toggle X": a redelivered or double-tapped update gives the same
+  state instead of flipping a toggle back.
+
+### Discarded
+- A host mount (`./radar:/radar`): production runs a read-only image built from a private repo with only
+  `./data` and `./cv` writable, so the tool ships inside the image instead.
+- Server-side wizard state in `context.user_data`: lost on restart and wrong with two wizards open.
+- Running the tool in-process (import): a black box behind a command keeps this public repo free of anything
+  personal and keeps the tool's dependencies and crashes out of the bot.
+
 ## [1.4.0] - 2026-11-28
 
 ### ✨ Added

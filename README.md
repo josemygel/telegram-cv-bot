@@ -216,6 +216,8 @@ instead of leaving it blank.
 | `ADMIN_USER_IDS` | **Recommended** | *(empty)* | Comma-separated numeric Telegram ids allowed to use `/aprende`, `/reload` and `/history`. **Empty = open to everyone** — the bot warns loudly at startup if so; get your id via `/whoami`, or use `ADMIN_CLAIM_CODE` below. |
 | `ADMIN_CLAIM_CODE` | No | *(empty)* | One-time bootstrap: while `ADMIN_USER_IDS` is empty, sending `/claim <this code>` to the bot registers the sender as the first admin (written back into `.env` automatically). Only works once — ignored the moment any admin exists. |
 | `HISTORY_DB_PATH` | No | *(empty)* | SQLite path for the owner-only `/history` conversation log. **Empty = disabled** (no logging at all). Only `ADMIN_USER_IDS` can read it back. |
+| `RADAR_DIR` | No | *(unset: `/app/extras/job-radar`)* | Folder of an optional external search tool shipped inside the image (see `extras/README.md`). The `/buscar` and `/radar` commands (admin only) and the daily run exist only if it contains a `radar` package; an empty value forces them off. |
+| `RADAR_TIMEOUT_S` / `RADAR_DAILY_TIME` | No | `300` / `08:05` | Kill a search after this many seconds / daily run time (`HH:MM`, Europe/Madrid). |
 | `CONTACT_EMAIL` | No | `you@example.com` | Shown as a copy button; blank hides it. |
 | `CONTACT_PHONE` | No | `+00 000 000 000` | Copy button (Telegram buttons can't be `tel:`). |
 | `CONTACT_WHATSAPP` | No | *(digits only)* | Builds a `wa.me/<digits>` link. |
