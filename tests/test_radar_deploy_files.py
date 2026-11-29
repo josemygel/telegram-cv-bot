@@ -49,7 +49,7 @@ def test_requirements_have_job_queue_extra_tzdata_and_a_single_anthropic():
 
 def test_version_and_changelog_agree():
     from src.version import __version__
-    assert __version__ == "1.5.0"
+    assert tuple(int(x) for x in __version__.split(".")) >= (1, 5, 0)
     assert f"## [{__version__}]" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
 

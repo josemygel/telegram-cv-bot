@@ -2,6 +2,19 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [1.5.1] - 2026-11-29
+
+### 🔒 Security
+- **`/buscar`, `/radar` and the search wizard now answer the owner only** (`OWNER_USER_ID`), not every id in
+  `ADMIN_USER_IDS`. In 1.5.0 they reused the admin list, which is correct for one-admin setups but wrong
+  in principle: the tool acts on the owner's behalf and reports to the owner's chat, so an admin added
+  later for `/history` or training could have launched searches (and spent the tool's daily AI budget)
+  without being the person who receives the results. With no owner configured nobody can use them.
+  The menu entries are likewise shown only in the owner's chat. The decision buttons keep the admin
+  list on purpose: they only record a press, and the tool applies it for its single configured chat.
+  Found by the owner asking "do these answer ONLY me?" before the first production deploy; the answer
+  was "only while you are the sole admin", which is not the same thing.
+
 ## [1.5.0] - 2026-11-29
 
 ### ✨ Added

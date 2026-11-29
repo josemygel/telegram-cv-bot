@@ -79,9 +79,18 @@ _COMMANDS = [
 _ADMIN_COMMANDS = [("history", "history"), ("info", "info"), ("coste", "cost")]
 
 
-def radar_menu_commands(enabled: bool) -> list[tuple[str, str]]:
-    """Admin-menu entries for the optional radar integration (only when it is on)."""
-    return [("buscar", "radar_search"), ("radar", "radar")] if enabled else []
+def radar_owner_ids(owner_id: int) -> set[int]:
+    """Who may drive the radar: the owner alone, or nobody when no owner is configured.
+
+    Not ADMIN_USER_IDS: the tool acts on the owner's behalf and reports to the owner's chat, so a
+    second admin added later for /history or training must not be able to launch searches.
+    """
+    return {owner_id} if owner_id else set()
+
+
+def radar_menu_commands(enabled: bool, is_owner: bool) -> list[tuple[str, str]]:
+    """Menu entries for the optional radar integration: only when it is on, and only in the owner's chat."""
+    return [("buscar", "radar_search"), ("radar", "radar")] if enabled and is_owner else []
 
 
 def build_dependencies() -> dict:
@@ -195,7 +204,7 @@ def _register_handlers(app: Application, deps: dict) -> None:
         try_serve(store, DECISIONS_HOST, DECISIONS_PORT, DECISIONS_TOKEN)
     # Optional external search tool: registers nothing unless RADAR_DIR holds a `radar` package.
     setup_radar(app, deps, radar_dir=RADAR_DIR, timeout_s=RADAR_TIMEOUT_S, daily_time=RADAR_DAILY_TIME,
-                admin_ids=ADMIN_USER_IDS)
+                admin_ids=radar_owner_ids(OWNER_USER_ID))
     app.add_handler(CallbackQueryHandler(cb["cv"], pattern=r"^cv:"))
     app.add_handler(CallbackQueryHandler(cb["contact"], pattern=r"^contact:"))
     app.add_handler(CallbackQueryHandler(cb["projects"], pattern=r"^proj:"))
@@ -246,8 +255,9 @@ def main() -> None:
         await app.bot.set_my_commands([BotCommand(c, t(f"cmd_{key}", "es")) for c, key in _COMMANDS])
         # Admin-only extras (e.g. /history), visible ONLY in that admin's own chat menu.
         # Cosmetic scoping only -- see handlers/history.py for why this is not the real gate.
-        extra = radar_menu_commands(bool(app.bot_data.get("radar_enabled")))
+        radar_on = bool(app.bot_data.get("radar_enabled"))
         for admin_id in ADMIN_USER_IDS:
+            extra = radar_menu_commands(radar_on, is_owner=admin_id == OWNER_USER_ID)
             await app.bot.set_my_commands(
                 [BotCommand(c, t(f"cmd_{key}", "es")) for c, key in _COMMANDS + _ADMIN_COMMANDS + extra],
                 scope=BotCommandScopeChat(chat_id=admin_id),

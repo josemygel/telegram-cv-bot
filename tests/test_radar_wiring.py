@@ -280,11 +280,77 @@ def test_bot_registers_radar_handlers_when_enabled(monkeypatch, tmp_path):
     assert any(isinstance(h, CallbackQueryHandler) and h.pattern.pattern.startswith("^rb:") for h in flat)
 
 
-def test_radar_commands_are_added_to_the_admin_menu_only_when_enabled():
+def test_radar_commands_are_added_to_the_owner_menu_only_when_enabled():
     import src.bot as bot
-    assert [c for c, _ in bot.radar_menu_commands(False)] == []
-    assert [c for c, _ in bot.radar_menu_commands(True)] == ["buscar", "radar"]
+    assert [c for c, _ in bot.radar_menu_commands(False, is_owner=True)] == []
+    assert [c for c, _ in bot.radar_menu_commands(True, is_owner=True)] == ["buscar", "radar"]
     i18n = I18n("content/i18n", default="es")
     for lang in ("es", "en"):
-        for _, key in bot.radar_menu_commands(True):
+        for _, key in bot.radar_menu_commands(True, is_owner=True):
             assert i18n.t(f"cmd_{key}", lang) != f"cmd_{key}"
+
+
+# ---------------------------------------------------------------- owner only
+
+def test_another_admin_does_not_get_the_radar_commands_in_their_menu():
+    import src.bot as bot
+    assert bot.radar_menu_commands(True, is_owner=False) == []
+
+
+def test_radar_owner_ids_is_the_owner_alone_and_nobody_when_unset():
+    import src.bot as bot
+    assert bot.radar_owner_ids(7) == {7}
+    assert bot.radar_owner_ids(0) == set()        # no owner configured: nobody, never "everybody"
+
+
+@pytest.mark.parametrize("owner, expected", [(7, {7}), (0, set())])
+def test_bot_hands_the_radar_only_the_owner_even_with_more_admins(monkeypatch, tmp_path, owner, expected):
+    """The search tool acts on the owner's behalf and reports to the owner's chat: a second admin in
+    ADMIN_USER_IDS must not be able to trigger it."""
+    from telegram.ext import Application
+    import src.bot as bot
+    seen = {}
+    monkeypatch.setattr(bot, "ADMIN_USER_IDS", {7, 8})
+    monkeypatch.setattr(bot, "OWNER_USER_ID", owner)
+    monkeypatch.setattr(bot, "setup_radar", lambda app, deps, **kw: seen.update(kw) or False)
+    bot._register_handlers(Application.builder().token("123:abc").build(), bot.build_dependencies())
+    assert set(seen["admin_ids"]) == expected
+
+
+def test_a_second_admin_is_refused_by_the_real_handlers(tmp_path):
+    """End to end through setup_radar with the owner-only set: admin 8 is not the owner 7."""
+    import src.bot as bot
+    from src.handlers.radar import make_radar_handlers
+    spawned = []
+
+    async def spawn(*argv, **kw):
+        spawned.append(argv)
+        raise AssertionError("a non-owner must never start a process")
+
+    runner = RadarRunner(str(make_tool(tmp_path)), spawn=spawn)
+    handlers = make_radar_handlers(DEPS, runner, bot.radar_owner_ids(7), "08:05")
+
+    class Msg:
+        text = "/buscar umbral=40 top=3"
+        replies = []
+
+        async def reply_text(self, text, **kw):
+            self.replies.append(text)
+
+    class Upd:
+        message = Msg()
+        effective_message = message
+
+        class effective_user:
+            id = 8
+
+        class effective_chat:
+            id = 8
+
+    class Ctx:
+        args = ["umbral=40", "top=3"]
+
+    asyncio.run(handlers["buscar"](Upd(), Ctx()))
+    asyncio.run(handlers["radar"](Upd(), Ctx()))
+    assert len(Msg.replies) == 2                # both commands answered "not admin"...
+    assert spawned == [] and runner.last is None   # ...and nothing was ever launched
