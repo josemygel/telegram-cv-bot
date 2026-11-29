@@ -142,11 +142,79 @@ If the port is already taken the bot still starts: a warning is logged, presses 
 and only the endpoint stays off. The `since` parameter is strictly-greater and `ts` values are UTC
 ISO-8601 strings that sort chronologically.
 
+### Herramienta de búsqueda externa opcional (`/buscar`, `/radar`) — en español
+
+Un complemento privado puede viajar **dentro de la imagen**, en `extras/job-radar/` (una carpeta con un
+paquete Python `radar`, que se lanza como `python -m radar`). El repo público trae `extras/` vacío y el
+bot arranca igual; la integración solo se activa si existe `extras/job-radar/radar/__main__.py` o
+`radar/__init__.py`. **No hay volumen nuevo ni puerto nuevo**: el contenedor sigue con el sistema de
+ficheros de solo lectura y solo escribe en `./data` y `./cv`. Por eso la herramienta debe guardar su SQLite
+en `/app/data` (variable `JOB_RADAR_DB`). Los pasos los haces tú; van uno a uno y cada uno dice si lee o
+escribe y qué debe salir.
+
+1. **Escribe (en tu PC, repo privado).** Copia la herramienta a `extras/job-radar/` de `telegram-cv-bot-prod`
+   (rama `master`), con `radar/__init__.py` o `radar/__main__.py` dentro, y haz push. Debe quedar
+   `extras/job-radar/radar/...`. Para comprobarlo (lee): `git ls-files extras/job-radar/radar | head -3`
+   debe listar al menos un `.py`.
+2. **Escribe (en el servidor).** Edita el `.env` del sitio y añade estas líneas (sin comillas; los valores
+   entre `<>` son tuyos). `TELEGRAM_TOKEN` y `ANTHROPIC_API_KEY` ya están en ese fichero y la herramienta
+   los hereda:
+
+   ```
+   JOB_RADAR_DB=/app/data/radar.db
+   JOB_RADAR_DECISIONS_URL=http://127.0.0.1:47613/decisions
+   JOB_RADAR_DECISIONS_TOKEN=<el mismo valor que DECISIONS_TOKEN>
+   JOB_RADAR_AI=<opcional>
+   JOB_RADAR_AI_DAILY_BUDGET_EUR=<opcional>
+   RADAR_TIMEOUT_S=300
+   RADAR_DAILY_TIME=08:05
+   ```
+
+   Si cambiaste `DECISIONS_PORT`, usa ese puerto en la URL. Va por el loopback del propio contenedor:
+   no hace falta proxy ni publicar nada. `RADAR_DIR` no hace falta (por defecto `/app/extras/job-radar`);
+   `RADAR_DIR=` vacío la apaga.
+3. **Escribe (en Plesk, lo haces tú).** Sincroniza el repo privado y, en Docker, pulsa **Destroy → Deploy**
+   del stack para reconstruir la imagen (lleva `extras/` y las dependencias nuevas).
+4. **Lee.** Comprueba el log de arranque:
+
+   ```
+   docker logs josembot-prod --tail 60 2>&1 | grep -E "josembot v|Radar"
+   ```
+
+   Debe salir `josembot v1.5.0 starting ...` y `Radar integration on (dir=/app/extras/job-radar,
+   timeout=300s, daily=08:05 (Europe/Madrid))`. Si sale `Radar integration off: no radar package under ...`,
+   la carpeta no está en la imagen o su estructura no es `extras/job-radar/radar/`. Si sale `Radar daily
+   run off: JobQueue unavailable`, la imagen no se reconstruyó con el `requirements.txt` nuevo.
+5. **Lee.** Comprueba que la herramienta y su dependencia están en la imagen:
+
+   ```
+   docker exec -w /app/extras/job-radar josembot-prod python -c "import radar, anthropic; print('ok')"
+   ```
+
+   Debe imprimir `ok`.
+6. **Prueba en Telegram (solo con tu cuenta de admin).** Envía `/radar`: debe responder con
+   `Integración: activa`, `Búsqueda en marcha: no`, la última ejecución y
+   `Programación diaria: 08:05 (Europe/Madrid)`. Después `/buscar umbral=90 top=1`: debe contestar
+   `Buscando…` y, al terminar, `Búsqueda terminada`, o una línea `PARO: ...` si la herramienta rechaza algo.
+   Con otra cuenta, cualquiera de los dos comandos responde `Solo el dueño puede usar este comando.`
+7. **Lee (tras la primera ejecución).** Comprueba que su base de datos persiste fuera de la imagen:
+
+   ```
+   ls -l data/radar.db
+   ```
+
+   Debe aparecer el fichero, propiedad de `61001`. Se conserva entre redeploys.
+
+La búsqueda diaria corre a `RADAR_DAILY_TIME` (Europe/Madrid) y ~60 s después de cada arranque; la propia
+herramienta se niega a ejecutarse antes de su hora o dos veces el mismo día, así que repetir es inocuo.
+Solo corre un proceso a la vez: una segunda petición responde «Ya hay una búsqueda en marcha».
+
 ### Hardening snippet for `docker-compose.prod.yaml`
 
 Same as `docker-compose.yml` in this repo. Merge these keys into the `bot` service (keep the
 prod `name`, `container_name: josembot-prod`, `build: .`, `env_file`, and **no `ports`** unless you
-enable the decision buttons, in which case only the host-loopback mapping shown above):
+enable the decision buttons, in which case only the host-loopback mapping shown above; the optional
+search tool needs no extra volume or port):
 
 ```yaml
     image: josembot-bot:latest   # junto a `build: .`: una sola imagen viva

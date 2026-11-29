@@ -129,6 +129,13 @@ DECISIONS_TOKEN = os.environ.get("DECISIONS_TOKEN", "")
 DECISIONS_HOST = os.environ.get("DECISIONS_HOST", "127.0.0.1")
 DECISIONS_PORT = int(os.environ.get("DECISIONS_PORT", "47613"))
 
+# Optional external search tool ("radar"): a private add-on shipped INSIDE the image under extras/ (never
+# committed here). The feature turns on only if this folder contains a `radar` package, so the public
+# template starts normally with an empty extras/. Set RADAR_DIR= (empty) to force it off.
+RADAR_DIR = os.environ.get("RADAR_DIR", "/app/extras/job-radar")
+RADAR_TIMEOUT_S = int(os.environ.get("RADAR_TIMEOUT_S", "300"))  # the child is killed after this
+RADAR_DAILY_TIME = os.environ.get("RADAR_DAILY_TIME", "08:05")  # HH:MM, Europe/Madrid
+
 # Contact (the /contacto buttons). Email/phone are copy-to-clipboard (Telegram url
 # buttons can't be mailto:/tel:); the rest are link buttons. Override via env.
 CONTACT_EMAIL = os.environ.get("CONTACT_EMAIL", "")

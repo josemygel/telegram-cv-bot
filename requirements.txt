@@ -1,9 +1,10 @@
 # Core runtime (text mode). Voice extras live in requirements-voice.txt.
-python-telegram-bot>=21.0
+python-telegram-bot[job-queue]>=21.0  # [job-queue] = APScheduler: the optional daily radar run needs the JobQueue
+tzdata>=2024.1  # IANA zones (Europe/Madrid) for the daily schedule, without relying on the OS having them
 requests>=2.28
 python-dotenv>=1.0
 PyYAML>=6.0
-anthropic==1.13.0  # backend LLM_BACKEND=anthropic (SDK oficial)
+anthropic==1.13.0  # backend LLM_BACKEND=anthropic (SDK oficial); the optional extras/job-radar tool imports it too
 faster-whisper>=1.2  # STT local (usa PyAV: no hace falta ffmpeg aparte)
 av==17.1.0  # PyAV 19 quito av.open(metadata_errors=) y faster-whisper 1.2.1 lo usa: TypeError en cada audio
 pypdf>=5.0  # cuenta paginas del PDF antes de enviarlo a Claude

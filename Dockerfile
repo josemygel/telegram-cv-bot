@@ -18,6 +18,8 @@ COPY src/ ./src/
 COPY profile/ ./profile/
 COPY content/ ./content/
 COPY cv/ ./cv/
+# Private add-ons (e.g. the optional search tool at extras/job-radar/). Empty in the public template.
+COPY extras/ ./extras/
 COPY chat_cli.py .
 
 # Usuario sin privilegios (uid fijo para que los volumenes montados se puedan preparar con chown).

@@ -70,6 +70,15 @@ class DecisionStore:
         return [{"id": r[0], "action": r[1], "ts": r[2]} for r in rows]
 
 
+def is_admin(user_id: int, admin_ids) -> bool:
+    """Strict admin check shared by the owner-only features: an EMPTY set means nobody.
+
+    Unlike the open-when-empty check used by the training commands, here a missing configuration must
+    never grant access (the decision buttons and the radar commands act on the owner's behalf).
+    """
+    return user_id in admin_ids
+
+
 def make_decision_handler(store: DecisionStore, admin_ids: set[int]):
     async def on_decision(update, context):
         q = update.callback_query
@@ -77,8 +86,7 @@ def make_decision_handler(store: DecisionStore, admin_ids: set[int]):
             await q.answer()
             return
         m = _DATA.match(q.data or "")
-        # Unlike the open-when-empty admin check used elsewhere, an empty list means NOBODY here.
-        if not m or q.from_user.id not in admin_ids:
+        if not m or not is_admin(q.from_user.id, admin_ids):
             await q.answer()
             return
         action, item_id = m.groups()
