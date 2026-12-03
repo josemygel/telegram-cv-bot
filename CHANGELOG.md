@@ -2,6 +2,18 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [1.5.2] - 2026-12-03
+
+### Added
+- **`/buscar` now names the bad field before launching anything.** Until now the bot only checked the
+  characters; a typo such as `umbral=101` or `colour=red` launched the tool, waited for it and relayed its
+  exit-code-2 message. Now `check_params` answers at once ("⚠️ umbral: 101 está fuera de rango, debe estar
+  entre 0 y 100.") and no process is spawned. It checks only what is certain: known keys (umbral, top, foco),
+  no repeated key, integer ranges (umbral 0-100, top 1-10). The focus NAMES are deliberately not checked
+  here: the tool owns that vocabulary (aliases such as `wp` or `ai` included) and copying the list would
+  drift; an unknown focus is still rejected by the tool and its message relayed. The owner-only gate is
+  unchanged and runs first, so a stranger sending a bad field gets the refusal and learns nothing.
+
 ## [1.5.1] - 2026-11-29
 
 ### 🔒 Security
