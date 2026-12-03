@@ -46,6 +46,47 @@ def valid_params(params: str | None) -> bool:
     return bool(params) and len(params) <= MAX_PARAMS_CHARS and _PARAMS_RE.fullmatch(params) is not None
 
 
+# Same pair grammar as the tool's own parser: a value runs until the next " key=", so "foco=ia, wordpress" works.
+_PAIR_RE = re.compile(r"(\S*?)\s*=(.*?)(?=\s+\S*?=|$)", re.S)
+_KEYS = ("umbral", "top", "foco")
+_RANGES = {"umbral": (0, 100), "top": (1, 10)}
+
+
+def check_params(params: str) -> str | None:
+    """None if the text looks right, else ONE Spanish sentence naming the field at fault.
+
+    Runs after ``valid_params`` (so the characters are already safe) and BEFORE a process is spawned, so a typo
+    answers at once instead of costing a launch. It checks only what is certain: known keys, no repeats, integer
+    ranges. The focus NAMES are the tool's vocabulary (aliases included) and stay its decision: copying the list
+    here would drift. The tool remains the final validator (exit code 2 + its own message).
+    """
+    seen: set[str] = set()
+    pos, text = 0, params.strip()
+    while pos < len(text):
+        m = _PAIR_RE.match(text, pos)
+        if not m:
+            word = text[pos:].split()[0]
+            return f"⚠️ «{word}» no tiene el formato clave=valor. Claves: {', '.join(_KEYS)}."
+        key, value = m.group(1).lower(), m.group(2).strip()
+        if key not in _KEYS:
+            return f"⚠️ clave «{m.group(1) or '='}» desconocida. Claves válidas: {', '.join(_KEYS)}."
+        if key in seen:
+            return f"⚠️ {key}: aparece más de una vez."
+        seen.add(key)
+        if key in _RANGES:
+            lo, hi = _RANGES[key]
+            if not value:
+                return f"⚠️ {key}: falta el valor (por ejemplo {key}={hi if key == 'umbral' else 5})."
+            if not re.fullmatch(r"-?[0-9]+", value):
+                return f"⚠️ {key}: «{value}» no es un número entero."
+            if not lo <= int(value) <= hi:
+                return f"⚠️ {key}: {value} está fuera de rango, debe estar entre {lo} y {hi}."
+        pos = m.end()
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+    return None
+
+
 def extract_args(text: str | None) -> str:
     """Everything after the command in the RAW message text.
 

@@ -143,3 +143,47 @@ def test_encode_decode_roundtrip_for_every_state():
         for t in TOPS:
             for f in (0, 1, 37, 255):
                 assert decode(encode(WizardState(u, t, f), "s")) == (WizardState(u, t, f), "s")
+
+
+# ---------------------------------------------------------------- named-field validation (check_params)
+# The tool owns the vocabulary (focus names) and the final word; the bot only rejects what is obviously wrong
+# before spawning a process, and names the field so the owner knows what to fix.
+from src.handlers.radar_params import check_params  # noqa: E402
+
+
+@pytest.mark.parametrize("params", [
+    "umbral=55 top=5 foco=ia,wordpress",
+    "umbral=0 top=1", "umbral=100 top=10",          # both limits are valid
+    "top=3", "umbral=55", "foco=ia",
+    "foco=IA-LLM,FullStack-IA", "foco=ia, wordpress",
+    "UMBRAL=55 Top=5",                              # keys are case-insensitive, like the tool's
+    "foco=",                                        # empty focus = no filter, the tool accepts it
+])
+def test_check_params_accepts_what_the_tool_accepts(params):
+    assert check_params(params) is None
+
+
+@pytest.mark.parametrize("params,field", [
+    ("umbral=101", "umbral"), ("umbral=-1", "umbral"), ("umbral=abc", "umbral"), ("umbral=5.5", "umbral"),
+    ("umbral=", "umbral"), ("umbral=1000", "umbral"),
+    ("top=0", "top"), ("top=11", "top"), ("top=x", "top"), ("top=", "top"), ("top=2.5", "top"),
+    ("umbral=50 top=50", "top"),                    # the first field is fine: the error names the second
+    ("umbral=500 top=5", "umbral"),
+    ("colour=red", "colour"), ("foo", "foo"), ("umbral=50 bar=1", "bar"),
+    ("umbral=50 umbral=60", "umbral"), ("top=1 top=2", "top"),    # a repeated key
+    ("foco=ia foco=php", "foco"),
+])
+def test_check_params_names_the_bad_field(params, field):
+    msg = check_params(params)
+    assert msg is not None and field in msg, (params, msg)
+    assert msg.startswith("⚠️")                     # same look as the other bot errors
+
+
+def test_check_params_says_the_limits():
+    assert "0" in check_params("umbral=101") and "100" in check_params("umbral=101")
+    assert "1" in check_params("top=11") and "10" in check_params("top=11")
+
+
+def test_check_params_does_not_judge_focus_names():
+    # The tool owns the focus vocabulary (aliases included); duplicating it here would drift. It must pass through.
+    assert check_params("foco=ai,wp,woocommerce,nodejs,algo-desconocido") is None

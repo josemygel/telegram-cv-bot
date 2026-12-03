@@ -461,3 +461,44 @@ def test_all_foci_are_offered_in_the_wizard():
     labels = {b.text.replace("✅ ", "") for r in wizard_markup(WizardState(50, 5, 0)).inline_keyboard for b in r}
     assert set(FOCI) <= labels
     assert decode(find(wizard_markup(WizardState(50, 5, 0)), "ia"))[0].foci == 1
+
+
+# ---------------------------------------------------------------- semantic errors name the field, before any spawn
+
+@pytest.mark.parametrize("text,field", [
+    ("/buscar umbral=101", "umbral"), ("/buscar top=11", "top"), ("/buscar umbral=50 top=0", "top"),
+    ("/buscar colour=red", "colour"), ("/buscar top=1 top=2", "top"),
+])
+def test_admin_with_a_bad_field_gets_the_field_named_and_nothing_runs(text, field):
+    async def main():
+        sp = FakeSpawn({"out": b"x"})
+        h, r = setup(sp)
+        up = Update(ADMIN, text)
+        await h["buscar"](up, Ctx())
+        await drain(h)
+        assert sp.calls == [] and not r.running and r.last is None
+        assert len(up.message.replies) == 1 and field in up.message.replies[0][0]
+        assert "Buscando" not in up.message.replies[0][0]
+    run(main())
+
+
+def test_non_admin_with_a_bad_field_still_gets_only_the_refusal():
+    # Owner vs non-owner in both directions: a stranger must not learn anything about the parameters.
+    async def main():
+        sp = FakeSpawn({"out": b"x"})
+        h, _ = setup(sp)
+        up = Update(STRANGER, "/buscar umbral=101")
+        await h["buscar"](up, Ctx())
+        assert [x[0] for x in up.message.replies] == [NOT_ADMIN] and sp.calls == []
+    run(main())
+
+
+def test_admin_with_valid_params_still_runs():
+    async def main():
+        sp = FakeSpawn({"out": b"x"})
+        h, _ = setup(sp)
+        up = Update(ADMIN, "/buscar umbral=0 top=10 foco=ia,wp")
+        await h["buscar"](up, Ctx())
+        await drain(h)
+        assert params_of(sp) == "umbral=0 top=10 foco=ia,wp"
+    run(main())

@@ -32,8 +32,8 @@ from telegram.ext import CallbackQueryHandler, CommandHandler
 from ..radar_runner import RadarResult, RadarRunner
 from .decisions import is_admin
 from .radar_params import (
-    CALLBACK_PREFIX, DEFAULT_STATE, build_params, decode, extract_args, valid_params, wizard_markup,
-    wizard_text,
+    CALLBACK_PREFIX, DEFAULT_STATE, build_params, check_params, decode, extract_args, valid_params,
+    wizard_markup, wizard_text,
 )
 from .util import safe_edit
 
@@ -143,6 +143,10 @@ def make_radar_handlers(deps, runner: RadarRunner, admin_ids, schedule_label: st
             return
         if not valid_params(args):  # rejected BEFORE anything can be spawned
             await update.message.reply_text(INVALID)
+            return
+        problem = check_params(args)  # a typo answers at once, naming the field, without launching a process
+        if problem:
+            await update.message.reply_text(problem)
             return
         if runner.running:
             await update.message.reply_text(BUSY)
